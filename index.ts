@@ -534,11 +534,23 @@ export function ftch(fetchFunction: FetchFn, opts: FtchOpts = {}): FetchFn {
       // Runtime callers are not necessarily type-checked. Coerce once so an object cannot validate
       // as one URL and then stringify differently when it reaches fetch.
       url = String(url);
+      // Snapshot own enumerable options once so getters cannot return one value during policy
+      // checks and another when forwarded to fetchFunction.
+      const hopOpts: FetchOpts = { referrerPolicy: 'no-referrer', ...reqOpts };
+      // Preserve inherited/non-enumerable `redirect` (e.g. Request.prototype.redirect) in a single
+      // read so `selfFollow` and the options passed to `fetchFunction` always agree.
+      if (!Object.hasOwn(hopOpts, 'redirect')) {
+        const inheritedRedirect = reqOpts.redirect;
+        if (inheritedRedirect !== undefined) hopOpts.redirect = inheritedRedirect;
+      }
+      const reqSignal = Object.hasOwn(hopOpts, 'signal') ? hopOpts.signal : reqOpts.signal;
+      const reqTimeout = Object.hasOwn(hopOpts, 'timeout') ? hopOpts.timeout : reqOpts.timeout;
+      const reqHeaders = Object.hasOwn(hopOpts, 'headers') ? hopOpts.headers : reqOpts.headers;
       // Keep one internal signal for timeout and late killswitch aborts, while preserving caller aborts.
-      cleanups.push(linkAbort(reqOpts.signal, abort));
+      cleanups.push(linkAbort(reqSignal, abort));
       cleanups.push(linkAbort(killswitchSignal, abort));
-      if (opts.timeout !== undefined || reqOpts.timeout !== undefined) {
-        const ms = reqOpts.timeout !== undefined ? reqOpts.timeout : opts.timeout!;
+      if (opts.timeout !== undefined || reqTimeout !== undefined) {
+        const ms = reqTimeout !== undefined ? reqTimeout : opts.timeout!;
         validateTimeout(ms);
         const timer = setTimeout(() => abort.abort(), ms);
         cleanups.push(() => clearTimeout(timer));
@@ -556,9 +568,8 @@ export function ftch(fetchFunction: FetchFn, opts: FtchOpts = {}): FetchFn {
         parsed.password = '';
         url = parsed.href;
       }
-      if (reqOpts.headers) {
-        const h =
-          reqOpts.headers instanceof Headers ? reqOpts.headers : new Headers(reqOpts.headers);
+      if (reqHeaders) {
+        const h = reqHeaders instanceof Headers ? reqHeaders : new Headers(reqHeaders);
         h.forEach((v, k) => headers.set(k, v));
       }
       checkHost(parsed, url);
@@ -569,8 +580,7 @@ export function ftch(fetchFunction: FetchFn, opts: FtchOpts = {}): FetchFn {
       const selfFollow =
         parsed !== undefined &&
         (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-        (reqOpts.redirect === undefined || reqOpts.redirect === 'follow');
-      const hopOpts: FetchOpts = { referrerPolicy: 'no-referrer', ...reqOpts };
+        (hopOpts.redirect === undefined || hopOpts.redirect === 'follow');
       if (selfFollow) hopOpts.redirect = 'manual';
       hopOpts.headers = headers;
       hopOpts.signal = abort.signal;
