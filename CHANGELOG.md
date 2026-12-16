@@ -1,5 +1,9 @@
 # Changelog for micro-ftch
 
+## 1.2.2 (unreleased)
+
+- ftch: snapshot request options once and preserve inherited/non-enumerable `redirect` so `selfFollow` and forwarded fetch options cannot diverge
+
 ## 1.2.1 (2026-08-29)
 
 - Added `allowedHosts`, `timeout`, and `concurrencyLimit` options to `jsonrpc`; the RPC URL's origin is always allowed, and transports not created by `ftch` receive conservative defaults (240s timeout, concurrency 10)

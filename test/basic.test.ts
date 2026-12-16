@@ -1216,6 +1216,59 @@ describe('Wrappers v1.1', () => {
       /host not allowed/
     );
     deepStrictEqual(listeners, 0);
+
+    // Inherited, non-enumerable, or stateful-getter `redirect` options cannot disable selfFollow
+    // while leaving native fetch on `redirect: 'follow'` (or `undefined`).
+    const seenRedirectOpts: (string | undefined)[] = [];
+    const redirectProbe = mftch.ftch(
+      async (url, hopOpts) => {
+        seenRedirectOpts.push(hopOpts.redirect);
+        return fakeRes({
+          url,
+          status: 302,
+          headers: { location: 'http://evil.example/downgrade' },
+        });
+      },
+      { allowedHosts: ['example.com'] }
+    );
+    // 1. Inherited `redirect: 'manual'` (e.g. Object.create or Request.prototype)
+    const inheritedManual = Object.create({ redirect: 'manual' });
+    deepStrictEqual((await redirectProbe('https://example.com/', inheritedManual)).status, 302);
+    // 2. Non-enumerable `redirect: 'manual'`
+    const nonEnumManual = Object.defineProperty({}, 'redirect', {
+      value: 'manual',
+      enumerable: false,
+    });
+    deepStrictEqual((await redirectProbe('https://example.com/', nonEnumManual)).status, 302);
+    // 3. Inherited `redirect: 'error'`
+    const inheritedError = Object.create({ redirect: 'error' });
+    deepStrictEqual((await redirectProbe('https://example.com/', inheritedError)).status, 302);
+    // 4. Fetch Request object (redirect getter on Request.prototype)
+    const reqObj = new Request('https://example.com/', { redirect: 'manual' });
+    deepStrictEqual((await redirectProbe('https://example.com/', reqObj as any)).status, 302);
+    // 5. Stateful own getter returning 'manual' on first read and 'follow' on second
+    let redirectReads = 0;
+    const flippingRedirect = {
+      get redirect() {
+        return ++redirectReads === 1 ? 'manual' : 'follow';
+      },
+    };
+    deepStrictEqual(
+      (await redirectProbe('https://example.com/', flippingRedirect as any)).status,
+      302
+    );
+    deepStrictEqual(redirectReads, 1);
+    deepStrictEqual(seenRedirectOpts, ['manual', 'manual', 'error', 'manual', 'manual']);
+
+    // Stateful getter for `timeout` is evaluated only once.
+    let timeoutReads = 0;
+    const flippingTimeout = {
+      get timeout() {
+        return ++timeoutReads === 1 ? 5000 : -1;
+      },
+    };
+    await allowlisted('https://example.com/ok', flippingTimeout as any);
+    deepStrictEqual(timeoutReads, 1);
   });
   it('killswitchSignal aborts active requests and blocks queued/future requests', async () => {
     const controller = new AbortController();
