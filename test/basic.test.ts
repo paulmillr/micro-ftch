@@ -1781,6 +1781,32 @@ describe('Wrappers v1.1', () => {
     );
     deepStrictEqual(await (await fRA('https://x.com/')).text(), 'ok');
     deepStrictEqual(Date.now() - t0 < 500, true);
+    // Empty or whitespace Retry-After must fall back to computed backoff, not 0ms
+    const origRandom = Math.random;
+    Math.random = () => 1;
+    try {
+      for (const badHeader of ['', '   ']) {
+        n = 0;
+        const tEmpty = Date.now();
+        const fEmpty = mftch.retry(
+          async (url) => {
+            if (++n < 2)
+              return fakeRes({
+                url,
+                status: 429,
+                statusText: 'TMR',
+                headers: { 'retry-after': badHeader },
+              });
+            return fakeRes({ url, body: 'ok' });
+          },
+          { baseDelay: 80, maxDelay: 100 }
+        );
+        deepStrictEqual(await (await fEmpty('https://x.com/')).text(), 'ok');
+        deepStrictEqual(Date.now() - tEmpty >= 60, true);
+      }
+    } finally {
+      Math.random = origRandom;
+    }
     throws(() => mftch.retry(flaky, { attempts: 0 }));
   });
 });

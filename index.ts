@@ -1189,10 +1189,14 @@ function defaultShouldRetry(ctx: RetryContext): boolean {
 
 // RFC 9110 §10.2.3: Retry-After is either delay-seconds or an HTTP-date.
 function parseRetryAfter(headers: Headers): number | undefined {
-  const value = headers.get('retry-after');
-  if (value === null) return undefined;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const raw = headers.get('retry-after');
+  if (raw === null) return undefined;
+  const value = raw.trim();
+  if (value === '') return undefined;
+  if (/^\d+$/.test(value)) {
+    const ms = Number(value) * 1000;
+    if (Number.isFinite(ms)) return ms;
+  }
   const date = Date.parse(value);
   if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
   return undefined;
